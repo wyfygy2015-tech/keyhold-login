@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hold-to-confirm login</title>
-<meta name="claude:search" content="A working prototype of a passkey login app. You make an account with your email and fingerprint, pick allowed devices and get a one-time backup code, then sign in by holding Yes, it's me for five seconds and confirming with Touch ID or Face ID. A failed fingerprint on an unknown device lands in an empty decoy account, and a full sign-in opens an encrypted vault for server logins. Also called passwordless login or a WebAuthn demo.">
+<meta name="claude:search" content="A working prototype of a passkey login app. You make an account with your email and fingerprint, pick allowed devices and get a one-time backup code, then sign in by holding Yes, it's me for five seconds and confirming with Touch ID or Face ID. A failed fingerprint on an unknown device lands in an empty decoy account, and a full sign-in opens a vault for server logins, encrypted with a vault password. Also called passwordless login or a WebAuthn demo.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
 <style>
@@ -118,6 +118,13 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
 .chk{display:flex;gap:10px;align-items:flex-start;font-size:15px;color:var(--ink);margin-top:12px;cursor:pointer}
 .chk input{width:22px;height:22px;min-height:0;flex:none;margin-top:1px}
 .vnote{font-size:14px;color:var(--red);margin:0 0 10px}
+.vstate{font-size:14px;color:var(--soft);margin:-2px 0 10px}
+.vsub{display:grid;gap:8px;margin:0 0 6px}
+.vsub label{margin:0}
+.vsub p{font-size:14px;color:var(--soft);margin:0}
+details.how{font-size:14px;color:var(--soft);margin-top:10px}
+details.how summary{cursor:pointer;color:var(--ink);min-height:32px}
+details.how ul{margin:6px 0 0;padding-left:1.1em;display:grid;gap:4px}
 #vlist,.vlist{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
 #vlist li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px}
 #vlist .vh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:600}
@@ -165,7 +172,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
         <div><b>No accidental yes</b><span>The five-second hold means a flood of sign-in prompts can’t trick you into a quick tap.</span></div>
         <div><b>A trap for intruders</b><span>On a device you haven’t allowed, a failed fingerprint lands in an empty decoy account and you get an alert. On your own devices it just asks again.</span></div>
         <div><b>Only your devices</b><span>You pick which devices may sign in. Anything else is turned away and reported.</span></div>
-        <div><b>A locked spot for your servers</b><span>Server IDs and logins are kept encrypted and open only after the hold and the fingerprint.</span></div>
+        <div><b>A locked spot for your servers</b><span>Server logins are encrypted with your own vault password and open only after the hold and the fingerprint.</span></div>
         <div><b>A way back in</b><span>At sign-up you get a one-time backup code, shown once, for the day you lose your device.</span></div>
       </div>
     </div>
@@ -259,7 +266,19 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
         </div>
         <div class="panel" id="vaultBox" hidden>
           <h4>Your servers</h4>
-          <p class="vnote">Prototype: don’t save real passwords here yet. Entries are encrypted in this browser, but the key that opens them is kept in this browser too.</p>
+          <p class="vstate" id="vState">Locked</p>
+          <p class="vnote">This vault hasn’t been checked by an outside security expert yet. Until it has, real passwords go in at your own risk.</p>
+          <form class="vsub" id="vSetup" hidden>
+            <p>Pick a vault password. It encrypts everything in here and is never saved anywhere. If you forget it, nobody can open the vault, not even you.</p>
+            <label for="vpw1">New vault password (at least 12 characters)</label><input id="vpw1" type="password" minlength="12" autocomplete="new-password">
+            <label for="vpw2">Type it again</label><input id="vpw2" type="password" autocomplete="new-password">
+            <button class="btn" type="submit">Create vault</button>
+          </form>
+          <form class="vsub" id="vUnlock" hidden>
+            <label for="vpw">Vault password</label><input id="vpw" type="password" autocomplete="current-password">
+            <button class="btn" type="submit" id="vUnlockBtn">Unlock vault</button>
+          </form>
+          <div id="vOpen" hidden>
           <ul id="vlist"></ul>
           <form id="vform" hidden>
             <label for="vName">Name</label><input id="vName" maxlength="60" placeholder="Game server">
@@ -269,6 +288,22 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
             <div class="row"><button class="btn" type="submit" id="vSave" style="margin-top:4px">Save</button><button class="btn ghost" type="button" id="vCancel" style="margin-top:4px">Cancel</button></div>
           </form>
           <button class="btn ghost" id="vAdd">Add a server</button>
+          <div class="row" style="margin-top:8px"><button type="button" id="vLock">Lock vault</button><button type="button" id="vChg">Change vault password</button></div>
+          <form class="vsub" id="vChange" hidden style="margin-top:10px">
+            <label for="vcOld">Current vault password</label><input id="vcOld" type="password" autocomplete="current-password">
+            <label for="vcNew">New vault password (at least 12 characters)</label><input id="vcNew" type="password" autocomplete="new-password">
+            <label for="vcNew2">Type the new one again</label><input id="vcNew2" type="password" autocomplete="new-password">
+            <div class="row"><button class="btn" type="submit" style="margin-top:4px">Change password</button><button class="btn ghost" type="button" id="vcCancel" style="margin-top:4px">Cancel</button></div>
+          </form>
+          </div>
+          <details class="how"><summary>How the vault is protected</summary><ul>
+            <li>Each save is encrypted with AES-GCM, using a random 256-bit vault key and a fresh random value every time.</li>
+            <li>That vault key is locked with your vault password, stretched by PBKDF2-SHA-256 with 600,000 rounds and a random salt.</li>
+            <li>Only the encrypted data is stored. Your vault password and the unlocked key stay in memory, and only while the vault is open.</li>
+            <li>It opens only after the 5-second hold and your fingerprint, then locks when you sign out, tap Lock, or leave it alone for 5 minutes.</li>
+            <li>Everything is built on your browser’s own Web Crypto, with no home-made encryption and no outside code.</li>
+            <li>It’s saved only in this browser. Clearing Safari’s website data erases it, so keep another copy of anything you can’t lose.</li>
+          </ul></details>
         </div>
         <div class="panel" id="devBox">
           <h4>Allowed devices</h4>
@@ -357,7 +392,8 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
           <li><b>A server</b> that hands out each one-time challenge and keeps the public keys, instead of this page.</li>
           <li><b>Limits on attempts</b>, so repeated “No” answers lock out whoever keeps trying.</li>
           <li><b>Backup codes kept as scrambled hashes on the server</b>, like this page does in your browser, so a breach doesn’t reveal them.</li>
-          <li><b>A vault key that only the passkey or the server can release</b>, so the vault can’t be opened by someone who copies the browser’s storage.</li>
+          <li><b>A check by an outside security expert</b> before anyone else trusts the vault with their passwords.</li>
+          <li><b>Encrypted backup and sync</b>, so the vault isn’t lost if this browser’s data is cleared.</li>
           <li><b>A pairing step for new devices</b>, where an allowed device scans a code shown on the new one, instead of the demo button here.</li>
         </ul>
       </div>
@@ -508,6 +544,7 @@ async function doSetup() {
     rec.devices = devs;
     rec.alerts = (old && old.alerts) || [];
     if (old && old.vk) { rec.vk = old.vk; rec.vault = old.vault; }
+    if (old && old.v2) rec.v2 = old.v2;
     const code = newCode();
     rec.rc = await hash(code);
     save([...load().filter(a => a.email !== rec.email), rec]);
@@ -668,23 +705,109 @@ $("allowDemo").onclick = () => {
 // vault
 let vkey = null, vault = null, vEdit = -1;
 const shown = new Set();
-async function openVault(email) {
-  const a = find(email);
-  if (!a.vk) { a.vk = b64u(rand(32)); upd(a); }
-  vkey = await crypto.subtle.importKey("raw", unb64u(a.vk), "AES-GCM", false, ["encrypt", "decrypt"]);
-  vault = [];
-  if (a.vault) {
-    try { vault = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(a.vault.iv) }, vkey, unb64u(a.vault.ct)))); }
-    catch { vault = []; say("The vault couldn’t be opened."); }
-  }
-  shown.clear(); closeForm(); renderVault(); $("vaultBox").hidden = false;
+const ITER = 600000;
+const adK = e => enc.encode("keyhold-vault-key:" + e), adD = e => enc.encode("keyhold-vault-data:" + e);
+let idleT = 0, hideT = 0;
+async function kekFrom(pw, salt, iter) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(pw.normalize("NFKC")), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({ name: "PBKDF2", hash: "SHA-256", salt, iterations: iter }, base, { name: "AES-GCM", length: 256 }, false, ["wrapKey", "unwrapKey"]);
 }
+async function unwrapWith(pw, v2, email, extractable) {
+  const kek = await kekFrom(pw, unb64u(v2.salt), v2.iter);
+  return crypto.subtle.unwrapKey("raw", unb64u(v2.wct), kek, { name: "AES-GCM", iv: unb64u(v2.wiv), additionalData: adK(email) }, "AES-GCM", extractable, ["encrypt", "decrypt"]);
+}
+async function wrapNew(pw, dek, email) {
+  const salt = rand(16), wiv = rand(12);
+  const kek = await kekFrom(pw, salt, ITER);
+  const wct = await crypto.subtle.wrapKey("raw", dek, kek, { name: "AES-GCM", iv: wiv, additionalData: adK(email) });
+  return { salt: b64u(salt), iter: ITER, wiv: b64u(wiv), wct: b64u(wct) };
+}
+function vView(which) {
+  for (const [id, w] of [["vSetup", "setup"], ["vUnlock", "locked"], ["vOpen", "open"]]) $(id).hidden = which !== w;
+  $("vState").textContent = which === "open" ? "Unlocked. It locks again after 5 minutes without use." : which === "setup" ? "No vault yet" : "Locked";
+}
+function openVault(email) {
+  const a = find(email);
+  lockVault(); $("vaultBox").hidden = false;
+  vView(a && a.v2 ? "locked" : "setup");
+}
+async function decryptData(a) {
+  if (!a.v2.data) return [];
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(a.v2.data.iv), additionalData: adD(a.email) }, vkey, unb64u(a.v2.data.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function legacyEntries(a) {
+  if (!a.vk || !a.vault) return [];
+  try {
+    const k = await crypto.subtle.importKey("raw", unb64u(a.vk), "AES-GCM", false, ["decrypt"]);
+    return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(a.vault.iv) }, k, unb64u(a.vault.ct))));
+  } catch { return []; }
+}
+function busy(form, on) { for (const b of form.querySelectorAll("button")) b.disabled = on; }
+$("vSetup").addEventListener("submit", async e => {
+  e.preventDefault();
+  const p1 = $("vpw1").value, p2 = $("vpw2").value;
+  if (p1.length < 12) return say("Use at least 12 characters for the vault password.");
+  if (p1 !== p2) return say("Those two vault passwords don’t match.");
+  busy(e.target, true); say("Creating your vault…", true);
+  try {
+    const a = find(cur.email);
+    const dek = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, true, ["encrypt", "decrypt"]);
+    a.v2 = await wrapNew(p1, dek, a.email);
+    vkey = await unwrapWith(p1, a.v2, a.email, false);
+    const old = await legacyEntries(a);
+    delete a.vk; delete a.vault; upd(a);
+    vault = old; await saveVault();
+    $("vpw1").value = $("vpw2").value = "";
+    vView("open"); renderVault(); touch();
+    say(old.length ? "Vault created. Your earlier entries were moved into it." : "Vault created and unlocked.", true);
+  } catch { say("Couldn’t create the vault in this browser."); }
+  busy(e.target, false);
+});
+$("vUnlock").addEventListener("submit", async e => {
+  e.preventDefault();
+  const a = find(cur.email); if (!a || !a.v2) return;
+  busy(e.target, true); say("Unlocking…", true);
+  try {
+    vkey = await unwrapWith($("vpw").value, a.v2, a.email, false);
+    vault = await decryptData(a);
+    $("vpw").value = ""; vView("open"); renderVault(); touch(); say("Vault unlocked.", true);
+  } catch { vkey = null; vault = null; say("That vault password is wrong."); }
+  busy(e.target, false);
+});
+$("vChg").onclick = () => { $("vChange").hidden = !$("vChange").hidden; };
+$("vcCancel").onclick = () => { for (const id of ["vcOld", "vcNew", "vcNew2"]) $(id).value = ""; $("vChange").hidden = true; };
+$("vChange").addEventListener("submit", async e => {
+  e.preventDefault();
+  const a = find(cur.email), n1 = $("vcNew").value;
+  if (n1.length < 12) return say("Use at least 12 characters for the new vault password.");
+  if (n1 !== $("vcNew2").value) return say("The two new vault passwords don’t match.");
+  busy(e.target, true); say("Changing the vault password…", true);
+  try {
+    const dek = await unwrapWith($("vcOld").value, a.v2, a.email, true);
+    const nv = await wrapNew(n1, dek, a.email);
+    a.v2 = { ...nv, data: a.v2.data }; upd(a);
+    $("vcCancel").click(); say("Vault password changed.", true);
+  } catch { say("The current vault password is wrong."); }
+  busy(e.target, false);
+});
+$("vLock").onclick = () => { lockVault(); if (cur) { $("vaultBox").hidden = false; vView("locked"); } say("Vault locked.", true); };
 async function saveVault() {
   const iv = rand(12);
-  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, vkey, enc.encode(JSON.stringify(vault)));
-  const a = find(cur.email); a.vault = { iv: b64u(iv), ct: b64u(ct) }; upd(a);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv, additionalData: adD(cur.email) }, vkey, enc.encode(JSON.stringify(vault)));
+  const a = find(cur.email); a.v2 = { ...a.v2, data: { iv: b64u(iv), ct: b64u(ct) } }; upd(a);
 }
-function lockVault() { vkey = null; vault = null; shown.clear(); $("vlist").textContent = ""; closeForm(); $("vaultBox").hidden = true; }
+function lockVault() {
+  vkey = null; vault = null; shown.clear(); clearTimeout(idleT); clearTimeout(hideT);
+  $("vlist").textContent = ""; closeForm(); $("vChange").hidden = true;
+  for (const id of ["vpw", "vpw1", "vpw2", "vcOld", "vcNew", "vcNew2"]) $(id).value = "";
+  $("vaultBox").hidden = true;
+}
+function touch() {
+  clearTimeout(idleT);
+  if (vkey) idleT = setTimeout(() => { if (!vkey) return; lockVault(); if (cur) { $("vaultBox").hidden = false; vView("locked"); } say("Vault locked after 5 minutes without use.", true); }, 5 * 60 * 1000);
+}
+for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => { if (vkey) touch(); }, true);
 function renderVault() {
   const ul = $("vlist"); ul.textContent = "";
   if (!vault.length) { const li = document.createElement("p"); li.className = "vempty"; li.textContent = "Nothing saved yet."; ul.append(li); return; }
@@ -695,7 +818,7 @@ function renderVault() {
     add("Server", v.server || "—"); add("Login", v.user || "—"); add("Password", v.pass ? (shown.has(i) ? v.pass : "••••••••") : "—");
     row.className = "row";
     const b = (t, fn) => { const x = document.createElement("button"); x.type = "button"; x.textContent = t; x.onclick = fn; row.append(x); };
-    if (v.pass) b(shown.has(i) ? "Hide" : "Show", () => { shown.has(i) ? shown.delete(i) : shown.add(i); renderVault(); });
+    if (v.pass) b(shown.has(i) ? "Hide" : "Show", () => { shown.has(i) ? shown.delete(i) : shown.add(i); renderVault(); clearTimeout(hideT); if (shown.size) hideT = setTimeout(() => { shown.clear(); if (vault) renderVault(); }, 20000); });
     if (v.pass) b("Copy password", () => navigator.clipboard.writeText(v.pass).then(() => say("Password copied.", true), () => say("Couldn’t copy here.")));
     b("Edit", () => openForm(i));
     b("Delete", async () => { vault.splice(i, 1); shown.clear(); await saveVault(); renderVault(); say("Deleted.", true); });
@@ -712,7 +835,7 @@ $("vAdd").onclick = () => openForm(-1);
 $("vCancel").onclick = closeForm;
 $("vform").addEventListener("submit", async e => {
   e.preventDefault();
-  if (!vkey) return;
+  if (!vkey || !vault) return;
   const v = { name: $("vName").value.trim(), server: $("vServer").value.trim(), user: $("vUser").value.trim(), pass: $("vPass").value };
   if (!v.name && !v.server) return say("Give it a name or a server ID.");
   if (vEdit >= 0) vault[vEdit] = v; else vault.push(v);
@@ -766,7 +889,7 @@ async function doScan() {
     $("doneEmail").textContent = cur.email;
     $("doneNote").hidden = true; $("reSetup").hidden = true;
     renderAlerts(); renderDevs(); $("devBox").hidden = false;
-    await openVault(cur.email);
+    openVault(cur.email);
     show("done");
   } catch (err) {
     if (failedFp(err)) return badFinger(err);
