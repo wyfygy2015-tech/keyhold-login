@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hold-to-confirm login</title>
+<meta name="claude:search" content="A working prototype of a passkey login app. You make an account with your email and fingerprint, pick allowed devices and get a one-time backup code, then sign in by holding Yes, it's me for five seconds and confirming with Touch ID or Face ID. A failed fingerprint lands in an empty decoy account, and a full sign-in opens an encrypted vault for server logins. Also called passwordless login or a WebAuthn demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8ecf2);--soft:light-dark(#4a5260,#a7b0be);
+--band:light-dark(#0b4f8a,#0a2c4a);--bandink:#f2f6fb;--card:light-dark(#ffffff,#161b24);--line:light-dark(#d9dee6,#2a3240);
+--blue:light-dark(#0b4f8a,#5ea3e6);--red:light-dark(#c1121f,#ff5d66);--wash:light-dark(#eef4fa,#1b2330)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Literata,Georgia,"Times New Roman",serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,52px)}
+h2{font-size:clamp(24px,3vw,32px)}
+p{margin:0}
+.hero{background:var(--band);color:var(--bandink)}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.lede{margin-top:12px;max-width:34em;opacity:.9}
+.proto{margin-top:14px;font-size:14px;opacity:.8;max-width:36em}
+.why{display:grid;gap:18px;margin-top:28px}
+.why div{border-top:1px solid rgba(255,255,255,.28);padding-top:12px}
+.why b{display:block;font-size:18px;margin-bottom:2px}
+.why span{opacity:.88}
+/* card */
+.card{background:var(--card);color:var(--ink);border-radius:22px;padding:clamp(20px,3vw,32px);box-shadow:0 24px 60px rgba(0,0,0,.28);width:100%;max-width:460px;justify-self:end;position:relative;overflow:hidden}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:18px}
+.brand svg{width:30px;height:30px;color:var(--blue)}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;background:var(--wash);color:var(--soft)}
+.pill.real{color:var(--blue)}
+.tabs{display:grid;grid-template-columns:1fr 1fr;background:var(--wash);border-radius:12px;padding:4px;margin-bottom:20px}
+.tabs button{border:0;background:none;font:inherit;font-size:16px;padding:10px;border-radius:9px;color:var(--soft);cursor:pointer;min-height:44px}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+label{display:block;font-size:14px;color:var(--soft);margin-bottom:6px}
+input{width:100%;font:inherit;font-size:16px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);color:var(--ink);min-height:48px}
+input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:12px;padding:12px 16px;min-height:48px;font:inherit;font-size:16px;font-weight:600;background:var(--blue);color:#fff;cursor:pointer;margin-top:14px}
+.btn.ghost{background:none;color:var(--ink);border:1px solid var(--line)}
+.link{background:none;border:0;font:inherit;font-size:15px;color:var(--blue);cursor:pointer;padding:10px 0;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+.link.no{color:var(--red)}
+.screen h3{font-size:24px;margin-bottom:6px}
+.screen .sub{color:var(--soft);margin-bottom:16px}
+.who{display:flex;gap:12px;align-items:center;background:var(--wash);border-radius:14px;padding:12px 14px;margin-bottom:18px;font-size:15px}
+.who svg{flex:none;width:28px;height:28px;color:var(--blue)}
+.who small{display:block;color:var(--soft);font-size:13px}
+.holdbox{display:grid;justify-items:center;gap:8px;padding:6px 0 4px}
+#hold{position:relative;width:200px;height:200px;border-radius:50%;border:0;background:var(--wash);color:var(--ink);font:inherit;font-size:19px;font-weight:600;cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:grid;place-items:center;padding:0}
+#hold svg{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);pointer-events:none}
+#hold .track{stroke:var(--line)}#hold .fill{stroke:var(--red)}
+#hold.done .fill{stroke:var(--blue)}
+#hold span{position:relative;line-height:1.2;padding:0 26px;text-align:center;pointer-events:none}
+#hold small{display:block;font-weight:400;font-size:14px;color:var(--soft);margin-top:4px}
+#hold.on{background:light-dark(#fff1f2,#2a1519)}
+.hint{font-size:14px;color:var(--soft);text-align:center;min-height:1.5em}
+.fp{width:150px;height:150px;border-radius:50%;border:2px solid var(--line);background:var(--wash);color:var(--blue);display:grid;place-items:center;margin:4px auto 0;cursor:pointer;padding:0}
+.fp svg{width:84px;height:84px}
+.checks{list-style:none;padding:0;margin:0 0 6px;display:grid;gap:8px}
+.checks li{display:flex;gap:10px;align-items:flex-start;font-size:15px}
+.checks li::before{content:"";flex:none;width:20px;height:20px;margin-top:2px;border-radius:50%;background:var(--blue) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5 10.5l3 3 7-7' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/100% no-repeat}
+.checks li.skip::before{background:var(--line)}
+#msg{margin-top:14px;font-size:15px;border-radius:12px;padding:0}
+#msg:not(:empty){padding:10px 12px;background:light-dark(#fff1f2,#2a1519);color:var(--red)}
+#msg.ok:not(:empty){background:var(--wash);color:var(--blue)}
+.mode{margin-top:10px;font-size:14px;color:var(--soft);text-align:center}
+.mode button{font-size:14px;padding:4px;min-height:32px}
+[hidden]{display:none!important}
+/* simulated sensor sheet */
+#sheet{position:absolute;inset:0;background:color-mix(in srgb,var(--card) 92%,transparent);display:grid;place-items:center;padding:24px;backdrop-filter:blur(3px)}
+#sheet .in{text-align:center;display:grid;gap:10px;justify-items:center}
+#pad{position:relative;width:132px;height:132px;border-radius:50%;border:0;background:var(--wash);color:var(--soft);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;display:grid;place-items:center;padding:0;overflow:hidden}
+#pad i{position:absolute;inset:auto 0 0 0;height:0;background:color-mix(in srgb,var(--blue) 22%,transparent)}
+#pad svg{width:76px;height:76px;position:relative}
+#pad.on{color:var(--blue)}
+.tag{font-size:12px;letter-spacing:0;color:var(--soft);background:var(--wash);border-radius:99px;padding:2px 9px}
+/* lower */
+.steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-top:22px;counter-reset:s}
+.steps div{border-top:4px solid var(--blue);padding-top:12px}
+.steps div:last-child{border-color:var(--red)}
+.steps b{display:block;font-size:18px;margin-bottom:4px}
+.steps span{color:var(--soft);font-size:15px}
+.two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);margin-top:40px}
+.two h3{font-size:22px;margin-bottom:10px}
+#accts{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+#accts li{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 14px;flex-wrap:wrap}
+#accts li span{overflow-wrap:anywhere}
+#accts small{display:block;color:var(--soft);font-size:13px}
+#accts button{background:none;border:1px solid var(--line);border-radius:10px;color:var(--ink);font:inherit;font-size:14px;padding:8px 12px;min-height:40px;cursor:pointer}
+.empty{color:var(--soft)}
+.code{font:600 clamp(20px,6vw,26px)/1.3 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.04em;text-align:center;background:var(--wash);border:2px dashed var(--line);border-radius:14px;padding:16px 10px;overflow-wrap:anywhere}
+.once{font-size:14px;color:var(--red);margin-top:10px;text-align:center}
+#rf label+input+label{margin-top:12px}
+.home{display:grid;border:1px solid var(--line);border-radius:14px;margin:4px 0 6px}
+.home div{display:flex;justify-content:space-between;gap:10px;padding:12px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
+.home div:first-child{border-top:0}
+.home span{color:var(--soft)}
+.demo{margin-top:14px;font-size:14px;border:2px dashed var(--red);border-radius:12px;padding:10px 12px;color:var(--soft)}
+.demo b{color:var(--red)}
+.panel{margin:12px 0 4px;border-radius:14px;padding:12px 14px;background:var(--wash)}
+.panel h4{margin:0 0 6px;font-size:17px}
+#alertsBox{background:light-dark(#fff1f2,#2a1519)}
+#alertsBox h4,#alertsBox .link{color:var(--red)}
+#alerts{margin:0;padding-left:1.1em;display:grid;gap:6px;font-size:15px}
+#alerts small,#devs small{display:block;color:var(--soft);font-size:13px}
+#devs{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:6px}
+#devs li{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;font-size:15px}
+#devs button{background:none;border:1px solid var(--line);border-radius:10px;color:var(--ink);font:inherit;font-size:14px;padding:6px 12px;min-height:40px;cursor:pointer}
+#devs button:disabled{opacity:.45;cursor:default}
+.from{font-size:14px;color:var(--soft);margin-top:12px}
+.chk{display:flex;gap:10px;align-items:flex-start;font-size:15px;color:var(--ink);margin-top:12px;cursor:pointer}
+.chk input{width:22px;height:22px;min-height:0;flex:none;margin-top:1px}
+.vnote{font-size:14px;color:var(--red);margin:0 0 10px}
+#vlist,.vlist{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:8px}
+#vlist li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;font-size:15px}
+#vlist .vh{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-weight:600}
+#vlist dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 10px;margin:6px 0 8px}
+#vlist dt{color:var(--soft);font-size:14px}#vlist dd{margin:0;overflow-wrap:anywhere}
+.row{display:flex;gap:6px;flex-wrap:wrap}
+.row button,#vlist button{background:none;border:1px solid var(--line);border-radius:10px;color:var(--ink);font:inherit;font-size:14px;padding:6px 12px;min-height:40px;cursor:pointer}
+#vform{display:grid;gap:8px;margin:8px 0}
+#vform label{margin:0}
+.vempty{color:var(--soft);font-size:15px;margin:0 0 8px}
+.tid{margin-top:40px;border-radius:18px;padding:clamp(18px,3vw,28px);background:var(--wash)}
+.tid h3{font-size:22px;margin-bottom:8px}
+.tid ol{margin:10px 0 0;padding-left:1.3em;display:grid;gap:6px}
+#where{font-weight:600}
+.need{padding-left:1.1em;margin:0;color:var(--soft);display:grid;gap:6px}
+.need b{color:var(--ink);font-weight:600}
+@media(max-width:860px){.hero .wrap,.two{grid-template-columns:minmax(0,1fr)}.card{justify-self:stretch;max-width:none}.steps{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.steps{grid-template-columns:minmax(0,1fr)}#hold{width:180px;height:180px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="fpi" viewBox="0 0 64 64"><g fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+    <path d="M14 20c4-6 10-10 18-10s14 4 18 10"/>
+    <path d="M10 34c0-12 10-20 22-20s22 8 22 20"/>
+    <path d="M17 44c-1-3-2-6-2-10 0-9 8-15 17-15s17 6 17 15c0 3-1 6-1 8"/>
+    <path d="M23 52c-2-5-3-11-3-17 0-7 5-11 12-11s12 4 12 11c0 6-1 12-3 17"/>
+    <path d="M30 55c-2-6-3-13-3-20 0-3 2-5 5-5s5 2 5 5c0 7-1 13-3 19"/>
+    <path d="M32 35c0 8 1 15 3 21"/>
+  </g></symbol>
+  <symbol id="lock" viewBox="0 0 32 32"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><rect x="6" y="14" width="20" height="14" rx="3"/><path d="M10 14v-4a6 6 0 0 1 12 0v4"/></g><circle cx="16" cy="21" r="2.2" fill="currentColor"/></symbol>
+</svg>
+
+<section class="hero band">
+  <div class="wrap">
+    <div>
+      <h1>Hold-to-confirm login</h1>
+      <p class="lede">Sign in with your email, hold “Yes, it’s me” for five full seconds, then confirm with your fingerprint. There’s no password anywhere for a hacker to steal.</p>
+      <p class="proto">Prototype: there’s no real server. Accounts are saved only in this browser, and the fingerprint check runs right here on the page.</p>
+      <div class="why">
+        <div><b>Nothing to steal</b><span>The site keeps only a public key. A data breach leaks nothing that lets anyone sign in.</span></div>
+        <div><b>Fake sites get nothing</b><span>A passkey only answers the real site’s address, so a look-alike phishing page can’t use it.</span></div>
+        <div><b>Your finger stays on your device</b><span>Touch ID or Face ID unlocks the key on your Mac, iPad or phone. The fingerprint is never sent anywhere.</span></div>
+        <div><b>No accidental yes</b><span>The five-second hold means a flood of sign-in prompts can’t trick you into a quick tap.</span></div>
+        <div><b>A trap for intruders</b><span>Fail the fingerprint and you don’t see “wrong”. You land in an empty decoy account, and the owner gets an alert.</span></div>
+        <div><b>Only your devices</b><span>You pick which devices may sign in. Anything else is turned away and reported.</span></div>
+        <div><b>A locked spot for your servers</b><span>Server IDs and logins are kept encrypted and open only after the hold and the fingerprint.</span></div>
+        <div><b>A way back in</b><span>At sign-up you get a one-time backup code, shown once, for the day you lose your device.</span></div>
+      </div>
+    </div>
+
+    <div class="card" id="card">
+      <div class="top">
+        <div class="brand"><svg aria-hidden="true"><use href="#lock"/></svg>Keyhold</div>
+        <span class="pill" id="pill">Checking device…</span>
+      </div>
+
+      <div class="screen" id="s-start">
+        <div class="tabs" role="tablist">
+          <button role="tab" id="t-in" aria-selected="true">Sign in</button>
+          <button role="tab" id="t-up" aria-selected="false">Create account</button>
+        </div>
+        <form id="f">
+          <label for="email">Email</label>
+          <input id="email" name="email" type="email" autocomplete="username" placeholder="you@example.com" required>
+          <button class="btn" type="submit" id="go">Continue</button>
+        </form>
+        <p class="from" id="fromLine"></p>
+        <button class="link" id="newDev">Demo: pretend this is a new device</button>
+        <button class="link" id="lost">Lost your device? Use a backup code</button>
+      </div>
+
+      <div class="screen" id="s-code" hidden>
+        <h3>Save your backup code</h3>
+        <p class="sub">If you ever lose this device, this code gets you back in. Write it down or keep it in a safe place.</p>
+        <div class="code" id="codeBox"></div>
+        <p class="once">Shown only this once. Each code works one time.</p>
+        <button class="btn ghost" id="copyCode">Copy code</button>
+        <button class="btn" id="codeDone">I saved it</button>
+      </div>
+
+      <div class="screen" id="s-recover" hidden>
+        <h3>Use a backup code</h3>
+        <p class="sub">For when the device with your fingerprint is lost or broken.</p>
+        <form id="rf">
+          <label for="remail">Email</label>
+          <input id="remail" type="email" autocomplete="username" placeholder="you@example.com">
+          <label for="rcode">Backup code</label>
+          <input id="rcode" autocomplete="one-time-code" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX">
+          <button class="btn" type="submit">Sign in with code</button>
+        </form>
+        <button class="link" id="recBack">Back</button>
+      </div>
+
+      <div class="screen" id="s-setup" hidden>
+        <h3>Set up your fingerprint</h3>
+        <p class="sub" id="setupHow"></p>
+        <p class="sub">This makes a passkey for <b id="setupEmail"></b>. It stays on this device and unlocks only with your finger or face.</p>
+        <label for="devName">Name this device</label>
+        <input id="devName" maxlength="40" placeholder="My Mac">
+        <p class="from">Only devices on your allowed list can sign in. This one goes on it first, and you can add or remove devices later from your account.</p>
+        <label class="chk" for="alsoDemo"><input type="checkbox" id="alsoDemo"><span>Also allow my other device now (demo: “New iPad”)</span></label>
+        <button class="fp" id="setupFp" aria-label="Scan fingerprint to create passkey"><svg><use href="#fpi"/></svg></button>
+        <button class="btn" id="setupBtn">Scan fingerprint</button>
+        <button class="link" id="setupBack">Back</button>
+      </div>
+
+      <div class="screen" id="s-hold" hidden>
+        <h3>Is this you signing in?</h3>
+        <div class="who"><svg aria-hidden="true"><use href="#lock"/></svg><div><span id="holdEmail"></span><small id="holdWhen"></small></div></div>
+        <div class="holdbox">
+          <button id="hold" aria-describedby="hint">
+            <svg viewBox="0 0 200 200" aria-hidden="true"><circle class="track" cx="100" cy="100" r="92" fill="none" stroke-width="10"/><circle class="fill" id="ring" cx="100" cy="100" r="92" fill="none" stroke-width="10" stroke-linecap="round"/></svg>
+            <span id="holdLabel">Yes, it’s me<small>Press and hold 5 s</small></span>
+          </button>
+          <p class="hint" id="hint">Keep your finger down until the ring fills. Letting go early starts over.</p>
+          <button class="link no" id="notMe">No, it’s not me</button>
+        </div>
+      </div>
+
+      <div class="screen" id="s-scan" hidden>
+        <h3>Now your fingerprint</h3>
+        <p class="sub" id="scanSub">Last step. Touch the sensor to prove it’s really you.</p>
+        <button class="fp" id="scanFp" aria-label="Scan fingerprint"><svg><use href="#fpi"/></svg></button>
+        <button class="btn" id="scanBtn">Scan fingerprint</button>
+        <button class="link" id="scanBack">Cancel</button>
+        <button class="link no" id="fakeFail">Demo: simulate a failed fingerprint</button>
+      </div>
+
+      <div class="screen" id="s-done" hidden>
+        <h3>You’re in</h3>
+        <p class="sub">Signed in as <b id="doneEmail"></b>.</p>
+        <ul class="checks" id="doneChecks"></ul>
+        <div class="panel" id="alertsBox" hidden>
+          <h4>Someone tried to get in</h4>
+          <ul id="alerts"></ul>
+          <button class="link" id="clearAlerts">Clear alerts</button>
+        </div>
+        <div class="panel" id="vaultBox" hidden>
+          <h4>Your servers</h4>
+          <p class="vnote">Prototype: don’t save real passwords here yet. Entries are encrypted in this browser, but the key that opens them is kept in this browser too.</p>
+          <ul id="vlist"></ul>
+          <form id="vform" hidden>
+            <label for="vName">Name</label><input id="vName" maxlength="60" placeholder="Game server">
+            <label for="vServer">Server ID or address</label><input id="vServer" maxlength="120" spellcheck="false" placeholder="srv-1042 or 203.0.113.7">
+            <label for="vUser">Email or username</label><input id="vUser" maxlength="120" spellcheck="false" autocomplete="off">
+            <label for="vPass">Password</label><input id="vPass" type="password" maxlength="200" autocomplete="new-password">
+            <div class="row"><button class="btn" type="submit" id="vSave" style="margin-top:4px">Save</button><button class="btn ghost" type="button" id="vCancel" style="margin-top:4px">Cancel</button></div>
+          </form>
+          <button class="btn ghost" id="vAdd">Add a server</button>
+        </div>
+        <div class="panel" id="devBox">
+          <h4>Allowed devices</h4>
+          <ul id="devs"></ul>
+          <button class="btn ghost" id="allowDemo">Allow “New iPad (demo)”</button>
+        </div>
+        <p class="sub" id="doneNote" hidden>Your backup code is now used up. Set up your fingerprint on this device and you’ll get a fresh code.</p>
+        <button class="btn" id="reSetup" hidden>Set up fingerprint here</button>
+        <button class="btn ghost" id="signOut">Sign out</button>
+      </div>
+
+      <div class="screen" id="s-decoy" hidden>
+        <h3>You’re in</h3>
+        <p class="sub">Signed in as <b id="decoyEmail"></b>.</p>
+        <div class="home">
+          <div><b>Messages</b><span>None yet</span></div>
+          <div><b>Files</b><span>None yet</span></div>
+          <div><b>Recent activity</b><span>Nothing to show</span></div>
+        </div>
+        <div class="panel">
+          <h4>Your servers</h4>
+          <p class="vempty">Nothing saved yet.</p>
+          <button class="btn ghost" id="decoyAdd">Add a server</button>
+        </div>
+        <button class="btn ghost" id="decoyOut">Sign out</button>
+        <p class="demo"><b>Demo only, a real intruder wouldn’t see this note:</b> this is the decoy account. Nothing here is real, and the real owner gets an alert the next time they sign in with their fingerprint.</p>
+      </div>
+
+      <div class="screen" id="s-blocked" hidden>
+        <h3>This device isn’t allowed</h3>
+        <p class="sub">Only devices on this account’s allowed list can sign in. If it’s your new device, add it from a device that’s already allowed, or use your backup code.</p>
+        <button class="btn ghost" id="blockedBack">Back to sign in</button>
+      </div>
+
+      <div class="screen" id="s-denied" hidden>
+        <h3>Sign-in stopped</h3>
+        <p class="sub">Nobody got in. In the real app, this attempt would be blocked and you’d get a note to check your account.</p>
+        <button class="btn ghost" id="deniedBack">Back to sign in</button>
+      </div>
+
+      <div id="msg" role="status" aria-live="polite"></div>
+      <p class="mode" id="modeLine"></p>
+
+      <div id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+        <div class="in">
+          <span class="tag">Pretend sensor, not your real Touch ID</span>
+          <h3 id="sheetTitle">Touch ID</h3>
+          <p class="sub" id="sheetSub">Press and hold the sensor</p>
+          <button id="pad" aria-label="Fingerprint sensor, press and hold"><i id="padFill"></i><svg><use href="#fpi"/></svg></button>
+          <button class="link" id="sheetCancel">Cancel</button>
+          <button class="link no" id="sheetFail">Simulate a finger that doesn’t match</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="wrap">
+    <h2>Four steps, and only your devices get to try</h2>
+    <div class="steps">
+      <div><b>Email</b><span>Says which account. On its own it unlocks nothing.</span></div>
+      <div><b>“Is this you?”</b><span>The app asks before anything else happens. “No” stops it cold.</span></div>
+      <div><b>Hold five seconds</b><span>A ring fills while you hold. Let go early and it resets.</span></div>
+      <div><b>Fingerprint</b><span>Unlocks the passkey on your device. Fail it and you land in a decoy while the owner is alerted.</span></div>
+    </div>
+    <div class="tid">
+        <h3>Using your real Touch ID button</h3>
+        <p id="where"></p>
+        <p>Claude’s viewer shows this page inside a locked-down frame, and Safari doesn’t let passkeys run there, so you get the pretend sensor on the screen. The real Touch ID in your iPad’s top button works when the page is opened on its own web address in Safari. Then it goes like this:</p>
+        <ol>
+          <li>Tap <b>Create account</b>, type your email, tap <b>Create account</b>, then <b>Scan fingerprint</b>.</li>
+          <li>Safari asks to save a passkey. Tap <b>Continue</b> and rest your finger on the top button.</li>
+          <li>To sign in, tap <b>Continue</b>, hold <b>Yes, it’s me</b> for 5 seconds, tap <b>Scan fingerprint</b>, and rest your finger on the top button again.</li>
+        </ol>
+        <p style="margin-top:10px;color:var(--soft);font-size:15px">Passkeys on iPad need iCloud Keychain turned on (Settings, your name, iCloud, Passwords and Keychain).</p>
+      </div>
+    <div class="two">
+      <div>
+        <h3>Accounts saved in this browser</h3>
+        <ul id="accts"></ul>
+      </div>
+      <div>
+        <h3>What a real version would add</h3>
+        <ul class="need">
+          <li><b>A server</b> that hands out each one-time challenge and keeps the public keys, instead of this page.</li>
+          <li><b>Limits on attempts</b>, so repeated “No” answers lock out whoever keeps trying.</li>
+          <li><b>Backup codes kept as scrambled hashes on the server</b>, like this page does in your browser, so a breach doesn’t reveal them.</li>
+          <li><b>A vault key that only the passkey or the server can release</b>, so the vault can’t be opened by someone who copies the browser’s storage.</li>
+          <li><b>A pairing step for new devices</b>, where an allowed device scans a code shown on the new one, instead of the demo button here.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const HOLD_MS = 5000, PAD_MS = 1200, KEY = "keyhold-accounts-v1";
+let mode = "sim", modeWhy = "", tab = "in", cur = null, holdOk = false;
+let mem = [];
+
+// storage
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { return mem; } };
+const save = a => { mem = a; try { localStorage.setItem(KEY, JSON.stringify(a)); } catch {} };
+const find = e => load().find(a => a.email === e);
+
+// helpers
+const enc = new TextEncoder();
+const rand = n => crypto.getRandomValues(new Uint8Array(n));
+const b64u = buf => { let s = ""; for (const c of new Uint8Array(buf)) s += String.fromCharCode(c); return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,""); };
+const unb64u = s => { s = s.replace(/-/g,"+").replace(/_/g,"/"); s += "=".repeat((4 - s.length % 4) % 4); return Uint8Array.from(atob(s), c => c.charCodeAt(0)); };
+const say = (t, ok) => { const m = $("msg"); m.textContent = t || ""; m.className = ok ? "ok" : ""; };
+
+function show(id) {
+  for (const s of document.querySelectorAll(".screen")) s.hidden = s.id !== "s-" + id;
+  if (id !== "hold") resetHold();
+}
+
+// devices
+const DEMO = { id: "demo-new-ipad", name: "New iPad (demo)" };
+let fakeNew = false, memDev = null;
+function guessName() {
+  const u = navigator.userAgent;
+  if (/iPad/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1)) return "My iPad";
+  if (/iPhone/.test(u)) return "My iPhone";
+  if (/Macintosh/.test(u)) return "My Mac";
+  if (/Windows/.test(u)) return "My PC";
+  if (/Android/.test(u)) return "My phone";
+  return "This browser";
+}
+function thisDev() {
+  try { const d = JSON.parse(localStorage.getItem("keyhold-device") || "null"); if (d && d.id) return d; } catch {}
+  if (!memDev) { memDev = { id: b64u(rand(12)) }; try { localStorage.setItem("keyhold-device", JSON.stringify(memDev)); } catch {} }
+  return memDev;
+}
+const devNow = () => fakeNew ? DEMO.id : thisDev().id;
+const devLabel = () => fakeNew ? DEMO.name : "this device";
+function renderFrom() {
+  $("fromLine").textContent = "Signing in from: " + devLabel() + (fakeNew ? " (pretend new device)" : "");
+  $("newDev").textContent = fakeNew ? "Demo: back to this device" : "Demo: pretend this is a new device";
+}
+$("newDev").onclick = () => { fakeNew = !fakeNew; renderFrom(); say(""); };
+const upd = a => save(load().map(x => x.email === a.email ? a : x));
+function addAlert(email, what) {
+  const a = find(email); if (!a) return;
+  a.alerts = [...(a.alerts || []), { t: Date.now(), what }]; upd(a); renderAccts();
+}
+
+// mode
+let framed = false;
+try { framed = window.self !== window.top; } catch { framed = true; }
+async function detect() {
+  if (!window.PublicKeyCredential || !navigator.credentials) return "This browser doesn’t support passkeys.";
+  if (framed) return "You’re viewing this inside Claude, which doesn’t let your real Touch ID run here.";
+  const fp = document.featurePolicy;
+  if (fp && fp.allowsFeature && !fp.allowsFeature("publickey-credentials-create")) return "Passkeys are blocked inside this embedded view.";
+  try { if (!(await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable())) return "No fingerprint or face sensor was found on this device."; }
+  catch { return "This browser couldn’t check for a fingerprint sensor."; }
+  return "";
+}
+function renderWhere() {
+  $("where").textContent = framed
+    ? "Right now this page is inside Claude’s viewer, so your real Touch ID can’t be used here."
+    : (mode === "real" ? "This page is open on its own, so your real Touch ID button is used." : "This page is open on its own, but this browser didn’t offer Touch ID. " + modeWhy);
+}
+function setMode(m, why) {
+  mode = m; modeWhy = why || "";
+  const p = $("pill");
+  p.textContent = m === "real" ? "Real Touch ID / Face ID" : "Simulated fingerprint";
+  p.className = "pill" + (m === "real" ? " real" : "");
+  renderWhere();
+  const line = $("modeLine");
+  line.textContent = "";
+  if (m === "real") {
+    line.append("New accounts use this device’s real Touch ID or Face ID" + (framed ? ", if this view allows it. " : ". "));
+    line.append(mk("Use simulated instead", () => { setMode("sim", "You switched to simulated mode."); }));
+  } else {
+    line.append((modeWhy ? modeWhy + " " : "") + "New accounts use a pretend sensor on the screen, not your real Touch ID button. ");
+    if (window.PublicKeyCredential) line.append(mk("Try real Touch ID anyway", () => setMode("real")));
+  }
+}
+function mk(t, fn) { const b = document.createElement("button"); b.className = "link"; b.type = "button"; b.textContent = t; b.onclick = fn; return b; }
+
+// tabs + form
+function setTab(t) {
+  tab = t;
+  $("t-in").setAttribute("aria-selected", t === "in");
+  $("t-up").setAttribute("aria-selected", t === "up");
+  $("go").textContent = t === "in" ? "Continue" : "Create account";
+  say("");
+}
+$("t-in").onclick = () => setTab("in");
+$("t-up").onclick = () => setTab("up");
+$("f").addEventListener("submit", e => {
+  e.preventDefault();
+  const email = $("email").value.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return say("Type a full email address, like you@example.com.");
+  say("");
+  if (tab === "up") {
+    if (find(email)) { say("That email already has an account here. Sign in instead."); setTab("in"); return; }
+    cur = { email }; openSetup();
+  } else {
+    const a = find(email);
+    if (!a) { say("There’s no account for that email in this browser yet. Create one first."); setTab("up"); return; }
+    if (!(a.devices || []).some(d => d.id === devNow())) {
+      addAlert(a.email, "Sign-in tried from a device that isn’t allowed (" + (fakeNew ? DEMO.name : "unknown device") + ")");
+      cur = null; return show("blocked");
+    }
+    cur = a; startHold();
+  }
+});
+
+// sign up
+async function doSetup() {
+  say("");
+  try {
+    let rec;
+    if (mode === "real") {
+      const cred = await navigator.credentials.create({ publicKey: {
+        challenge: rand(32), rp: { name: "Keyhold prototype" },
+        user: { id: rand(16), name: cur.email, displayName: cur.email },
+        pubKeyCredParams: [{ type: "public-key", alg: -7 }, { type: "public-key", alg: -257 }],
+        authenticatorSelection: { authenticatorAttachment: "platform", userVerification: "required", residentKey: "preferred" },
+        timeout: 60000, attestation: "none" } });
+      const r = cred.response, pk = r.getPublicKey ? r.getPublicKey() : null;
+      rec = { email: cur.email, mode: "real", id: cred.id, pk: pk ? b64u(pk) : null, alg: r.getPublicKeyAlgorithm ? r.getPublicKeyAlgorithm() : -7, created: Date.now() };
+    } else {
+      await simSensor("Add your fingerprint");
+      rec = { email: cur.email, mode: "sim", created: Date.now() };
+    }
+    const old = find(rec.email), me = thisDev().id;
+    const name = $("devName").value.trim() || guessName();
+    let devs = (old && old.devices || []).filter(d => d.id !== me);
+    devs.push({ id: me, name, added: Date.now() });
+    if ($("alsoDemo").checked && !devs.some(d => d.id === DEMO.id)) devs.push({ id: DEMO.id, name: DEMO.name, added: Date.now() });
+    rec.devices = devs;
+    rec.alerts = (old && old.alerts) || [];
+    if (old && old.vk) { rec.vk = old.vk; rec.vault = old.vault; }
+    const code = newCode();
+    rec.rc = await hash(code);
+    save([...load().filter(a => a.email !== rec.email), rec]);
+    renderAccts();
+    $("codeBox").textContent = code;
+    $("email").value = rec.email;
+    show("code");
+  } catch (err) { fail(err); }
+}
+$("setupBtn").onclick = doSetup; $("setupFp").onclick = doSetup;
+function openSetup() {
+  $("setupEmail").textContent = cur.email;
+  if (!$("devName").value) $("devName").value = guessName();
+  $("alsoDemo").checked = false;
+  $("setupHow").textContent = mode === "real"
+    ? "Uses your real Touch ID or Face ID. Safari will ask to save a passkey: tap Continue, then rest your finger on the Touch ID button."
+    : "Uses the pretend sensor on the screen. Your real Touch ID button works only when this page is opened on its own.";
+  show("setup");
+}
+$("blockedBack").onclick = () => { say(""); show("start"); };
+$("setupBack").onclick = () => { show("start"); say(""); };
+
+// backup code
+const ABC = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+function newCode() {
+  let out = "";
+  while (out.length < 16) for (const b of rand(32)) if (b < 248 && out.length < 16) out += ABC[b % 31];
+  return out.match(/.{4}/g).join("-");
+}
+const norm = c => c.toUpperCase().replace(/[^A-Z0-9]/g, "");
+async function hash(c) { const h = await crypto.subtle.digest("SHA-256", enc.encode("keyhold:" + norm(c))); return b64u(h); }
+$("copyCode").onclick = () => {
+  const c = $("codeBox").textContent;
+  navigator.clipboard.writeText(c).then(() => say("Copied. Paste it somewhere safe.", true), () => say("Couldn’t copy here. Write the code down instead."));
+};
+$("codeDone").onclick = () => {
+  $("codeBox").textContent = "";
+  setTab("in"); show("start");
+  say("Account ready. Press Continue to sign in.", true);
+};
+$("lost").onclick = () => { $("remail").value = $("email").value; $("rcode").value = ""; say(""); show("recover"); };
+$("recBack").onclick = () => { say(""); show("start"); };
+let tries = 0;
+$("rf").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (tries >= 5) return say("Too many wrong codes. In the real app this account would lock for a while.");
+  const email = $("remail").value.trim().toLowerCase(), code = $("rcode").value;
+  const a = find(email);
+  const ok = a && a.rc && norm(code).length === 16 && a.rc === await hash(code);
+  if (!ok) { tries++; return say("That email and code don’t match, or the code was already used."); }
+  tries = 0;
+  a.rc = null;
+  save(load().map(x => x.email === a.email ? a : x));
+  renderAccts();
+  $("rcode").value = "";
+  cur = { email: a.email };
+  const ul = $("doneChecks"); ul.textContent = "";
+  for (const t of ["Backup code matched", "That code is now used up, so it can’t work again"]) { const li = document.createElement("li"); li.textContent = t; ul.append(li); }
+  $("doneEmail").textContent = a.email;
+  $("doneNote").hidden = false; $("reSetup").hidden = false;
+  renderAlerts(); $("devBox").hidden = true; lockVault();
+  say(""); show("done");
+});
+$("reSetup").onclick = () => { fakeNew = false; renderFrom(); say(""); openSetup(); };
+
+// hold
+const ring = $("ring"), C = 2 * Math.PI * 92;
+ring.style.strokeDasharray = C; ring.style.strokeDashoffset = C;
+let t0 = 0, raf = 0, holding = false;
+function startHold() {
+  $("holdEmail").textContent = cur.email;
+  $("holdWhen").textContent = "Just now · this device";
+  holdOk = false; show("hold");
+}
+function resetHold() {
+  holding = false; cancelAnimationFrame(raf);
+  const h = $("hold"); h.classList.remove("on", "done");
+  ring.style.strokeDashoffset = C;
+  $("holdLabel").innerHTML = "Yes, it’s me<small>Press and hold 5 s</small>";
+}
+function tick() {
+  const p = Math.min(1, (performance.now() - t0) / HOLD_MS);
+  ring.style.strokeDashoffset = C * (1 - p);
+  const left = Math.ceil((HOLD_MS - (performance.now() - t0)) / 1000);
+  if (p < 1) { $("holdLabel").innerHTML = "Keep holding<small>" + left + " s</small>"; raf = requestAnimationFrame(tick); return; }
+  holding = false; holdOk = true;
+  $("hold").classList.remove("on"); $("hold").classList.add("done");
+  $("holdLabel").innerHTML = "Confirmed<small>5 seconds held</small>";
+  if (navigator.vibrate) try { navigator.vibrate(30); } catch {}
+  $("scanSub").textContent = cur && cur.mode === "real"
+        ? "Last step. Tap Scan fingerprint, then rest your finger on your device’s Touch ID button (on iPad, the top button)."
+        : "Last step. This account uses the pretend sensor on the screen, not your real Touch ID button.";
+      setTimeout(() => { show("scan"); }, 450);
+}
+function down() { if (holding || holdOk) return; say(""); holding = true; t0 = performance.now(); $("hold").classList.add("on"); raf = requestAnimationFrame(tick); }
+function up() { if (!holding) return; resetHold(); say("You let go too early. Hold the whole five seconds."); }
+const hb = $("hold");
+hb.addEventListener("pointerdown", e => { e.preventDefault(); try { hb.setPointerCapture(e.pointerId); } catch {} down(); });
+hb.addEventListener("pointerup", up);
+hb.addEventListener("pointercancel", up);
+hb.addEventListener("lostpointercapture", up);
+hb.addEventListener("contextmenu", e => e.preventDefault());
+hb.addEventListener("keydown", e => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); down(); } });
+hb.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); up(); } });
+hb.addEventListener("click", e => e.preventDefault());
+$("notMe").onclick = () => { cur = null; show("denied"); say(""); };
+$("deniedBack").onclick = () => show("start");
+
+// sign in: fingerprint
+function decoy(what) {
+  addAlert(cur.email, what);
+  $("decoyEmail").textContent = cur.email;
+  cur = null; say(""); show("decoy");
+}
+const failedFp = err => err && /^(NotAllowedError|Cancelled|FingerprintFailed|BadSignature)$/.test(err.name);
+$("fakeFail").onclick = () => { if (holdOk && cur) decoy("Held “Yes, it’s me” but failed the fingerprint (demo)"); };
+$("decoyOut").onclick = () => { show("start"); say("Signed out.", true); };
+function renderAlerts() {
+  const a = cur && find(cur.email), list = (a && a.alerts) || [];
+  $("alertsBox").hidden = !list.length;
+  const ul = $("alerts"); ul.textContent = "";
+  for (const x of list.slice().reverse()) {
+    const li = document.createElement("li"), sm = document.createElement("small");
+    li.textContent = x.what + (/fingerprint|passkey/.test(x.what) ? ". They were shown the empty decoy account." : ". It was turned away.");
+    sm.textContent = new Date(x.t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+    li.append(sm); ul.append(li);
+  }
+}
+$("clearAlerts").onclick = () => {
+  const a = cur && find(cur.email); if (!a) return;
+  a.alerts = []; upd(a); renderAlerts(); renderAccts();
+};
+function renderDevs() {
+  const a = cur && find(cur.email), list = (a && a.devices) || [], here = devNow();
+  const ul = $("devs"); ul.textContent = "";
+  for (const d of list) {
+    const li = document.createElement("li"), s = document.createElement("span"), sm = document.createElement("small"), b = document.createElement("button");
+    s.textContent = d.name;
+    sm.textContent = d.id === here ? "The device you’re using" : "Added " + new Date(d.added).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    s.append(sm);
+    b.type = "button"; b.textContent = "Remove";
+    if (d.id === here) { b.disabled = true; b.title = "You can’t remove the device you’re using"; }
+    b.onclick = () => { a.devices = a.devices.filter(x => x.id !== d.id); upd(a); renderDevs(); renderAccts(); };
+    li.append(s, b); ul.append(li);
+  }
+  $("allowDemo").hidden = list.some(d => d.id === DEMO.id);
+}
+$("allowDemo").onclick = () => {
+  const a = cur && find(cur.email); if (!a) return;
+  a.devices = [...(a.devices || []), { id: DEMO.id, name: DEMO.name, added: Date.now() }]; upd(a); renderDevs(); renderAccts();
+};
+
+// vault
+let vkey = null, vault = null, vEdit = -1;
+const shown = new Set();
+async function openVault(email) {
+  const a = find(email);
+  if (!a.vk) { a.vk = b64u(rand(32)); upd(a); }
+  vkey = await crypto.subtle.importKey("raw", unb64u(a.vk), "AES-GCM", false, ["encrypt", "decrypt"]);
+  vault = [];
+  if (a.vault) {
+    try { vault = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64u(a.vault.iv) }, vkey, unb64u(a.vault.ct)))); }
+    catch { vault = []; say("The vault couldn’t be opened."); }
+  }
+  shown.clear(); closeForm(); renderVault(); $("vaultBox").hidden = false;
+}
+async function saveVault() {
+  const iv = rand(12);
+  const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, vkey, enc.encode(JSON.stringify(vault)));
+  const a = find(cur.email); a.vault = { iv: b64u(iv), ct: b64u(ct) }; upd(a);
+}
+function lockVault() { vkey = null; vault = null; shown.clear(); $("vlist").textContent = ""; closeForm(); $("vaultBox").hidden = true; }
+function renderVault() {
+  const ul = $("vlist"); ul.textContent = "";
+  if (!vault.length) { const li = document.createElement("p"); li.className = "vempty"; li.textContent = "Nothing saved yet."; ul.append(li); return; }
+  vault.forEach((v, i) => {
+    const li = document.createElement("li"), h = document.createElement("div"), dl = document.createElement("dl"), row = document.createElement("div");
+    h.className = "vh"; h.textContent = v.name || "Untitled server";
+    const add = (k, val) => { const dt = document.createElement("dt"), dd = document.createElement("dd"); dt.textContent = k; dd.textContent = val; dl.append(dt, dd); };
+    add("Server", v.server || "—"); add("Login", v.user || "—"); add("Password", v.pass ? (shown.has(i) ? v.pass : "••••••••") : "—");
+    row.className = "row";
+    const b = (t, fn) => { const x = document.createElement("button"); x.type = "button"; x.textContent = t; x.onclick = fn; row.append(x); };
+    if (v.pass) b(shown.has(i) ? "Hide" : "Show", () => { shown.has(i) ? shown.delete(i) : shown.add(i); renderVault(); });
+    if (v.pass) b("Copy password", () => navigator.clipboard.writeText(v.pass).then(() => say("Password copied.", true), () => say("Couldn’t copy here.")));
+    b("Edit", () => openForm(i));
+    b("Delete", async () => { vault.splice(i, 1); shown.clear(); await saveVault(); renderVault(); say("Deleted.", true); });
+    li.append(h, dl, row); ul.append(li);
+  });
+}
+function openForm(i) {
+  vEdit = i; const v = i >= 0 ? vault[i] : {};
+  $("vName").value = v.name || ""; $("vServer").value = v.server || ""; $("vUser").value = v.user || ""; $("vPass").value = v.pass || "";
+  $("vform").hidden = false; $("vAdd").hidden = true; $("vName").focus();
+}
+function closeForm() { vEdit = -1; for (const id of ["vName", "vServer", "vUser", "vPass"]) $(id).value = ""; $("vform").hidden = true; $("vAdd").hidden = false; }
+$("vAdd").onclick = () => openForm(-1);
+$("vCancel").onclick = closeForm;
+$("vform").addEventListener("submit", async e => {
+  e.preventDefault();
+  if (!vkey) return;
+  const v = { name: $("vName").value.trim(), server: $("vServer").value.trim(), user: $("vUser").value.trim(), pass: $("vPass").value };
+  if (!v.name && !v.server) return say("Give it a name or a server ID.");
+  if (vEdit >= 0) vault[vEdit] = v; else vault.push(v);
+  shown.clear(); await saveVault(); closeForm(); renderVault(); say("Saved and encrypted.", true);
+});
+$("decoyAdd").onclick = () => say("Couldn’t save right now. Try again later.");
+
+async function doScan() {
+  if (!holdOk) return show("hold");
+  say("");
+  try {
+    const checks = [["skip", ""]];
+    let list;
+    if (cur.mode === "real") {
+      const ch = rand(32);
+      const a = await navigator.credentials.get({ publicKey: {
+        challenge: ch, allowCredentials: [{ type: "public-key", id: unb64u(cur.id) }],
+        userVerification: "required", timeout: 60000 } });
+      const r = a.response;
+      const cd = JSON.parse(new TextDecoder().decode(r.clientDataJSON));
+      const bad = m => { const e = new Error(m); e.name = "BadSignature"; return e; };
+      if (cd.type !== "webauthn.get" || cd.challenge !== b64u(ch)) throw bad("The answer didn’t match this sign-in’s challenge.");
+      const ad = new Uint8Array(r.authenticatorData);
+      const uv = !!(ad[32] & 4);
+      if (!uv) throw bad("The device didn’t confirm your fingerprint or face.");
+      let sigOk = null;
+      if (cur.pk) sigOk = await verify(cur, ad, r.clientDataJSON, r.signature);
+      if (sigOk === false) throw bad("The passkey’s signature didn’t check out.");
+      list = [
+        ["", "Signing in from an allowed device"],
+        ["", "Held “Yes, it’s me” for 5 seconds"],
+        ["", "Fingerprint or face confirmed on this device"],
+        [sigOk ? "" : "skip", sigOk ? "Passkey signature checked against the saved public key" : "Signature check skipped: this browser didn’t share the public key"],
+        ["", "One-time challenge matched, so an old answer can’t be replayed"]
+      ];
+    } else {
+      await simSensor("Confirm it’s you");
+      list = [
+        ["", "Signing in from an allowed device"],
+        ["", "Held “Yes, it’s me” for 5 seconds"],
+        ["", "Fingerprint confirmed (simulated)"],
+        ["skip", "Passkey signature: not used in simulated mode"]
+      ];
+    }
+    const ul = $("doneChecks"); ul.textContent = "";
+    for (const [c, t] of list) { const li = document.createElement("li"); if (c) li.className = c; li.textContent = t; ul.append(li); }
+    $("doneEmail").textContent = cur.email;
+    $("doneNote").hidden = true; $("reSetup").hidden = true;
+    renderAlerts(); renderDevs(); $("devBox").hidden = false;
+    await openVault(cur.email);
+    show("done");
+  } catch (err) {
+    if (failedFp(err)) return decoy(err.name === "BadSignature" ? "Held “Yes, it’s me” but the passkey check failed" : "Held “Yes, it’s me” but failed or cancelled the fingerprint");
+    fail(err);
+  }
+}
+$("scanBtn").onclick = doScan; $("scanFp").onclick = doScan;
+$("scanBack").onclick = () => { show("start"); say(""); };
+$("signOut").onclick = () => { lockVault(); cur = null; show("start"); say("Signed out.", true); };
+
+async function verify(acct, ad, cdj, sig) {
+  try {
+    const real = acct.alg === -257 ? { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" } : { name: "ECDSA", namedCurve: "P-256" };
+    const key = await crypto.subtle.importKey("spki", unb64u(acct.pk), real, false, ["verify"]);
+    const h = new Uint8Array(await crypto.subtle.digest("SHA-256", cdj));
+    const data = new Uint8Array(ad.length + h.length); data.set(ad); data.set(h, ad.length);
+    if (acct.alg === -257) return await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, data);
+    return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, derToRaw(sig), data);
+  } catch { return null; }
+}
+function derToRaw(sig) {
+  const d = new Uint8Array(sig); let i = 2; if (d[1] & 0x80) i += d[1] & 0x7f;
+  const read = () => { i++; const len = d[i++]; let v = d.slice(i, i + len); i += len; while (v.length > 32 && v[0] === 0) v = v.slice(1); const o = new Uint8Array(32); o.set(v, 32 - v.length); return o; };
+  const r = read(), s = read(), out = new Uint8Array(64); out.set(r); out.set(s, 32); return out;
+}
+
+function fail(err) {
+  const n = err && err.name;
+  if (n === "Cancelled") return say("Cancelled. Nothing changed.");
+  if (n === "FingerprintFailed") return say("That finger didn’t match. Try again.");
+  if (n === "NotAllowedError") {
+    say("The fingerprint check was cancelled or blocked. If no fingerprint prompt appeared at all, this view probably blocks passkeys.");
+    if (mode === "real") $("msg").append(" ", mk("Switch to simulated mode", () => { setMode("sim", "You switched to simulated mode."); say("Simulated mode is on. Create a new account to try it.", true); }));
+    return;
+  }
+  if (n === "SecurityError" || n === "NotSupportedError") {
+    setMode("sim", "Passkeys can’t run in this view.");
+    return say("Passkeys can’t run here, so I switched to simulated mode. Create the account again to try it.");
+  }
+  if (n === "InvalidStateError") return say("This device already has a passkey for that account.");
+  say((err && err.message) || "Something went wrong. Try again.");
+}
+
+// simulated fingerprint sensor
+let sheetDone = null;
+function simSensor(title) {
+  $("sheetTitle").textContent = title;
+  $("sheetSub").textContent = "Press and hold the sensor";
+  $("sheet").hidden = false; $("pad").focus();
+  return new Promise((res, rej) => { sheetDone = { res, rej }; });
+}
+function closeSheet(ok, name) {
+  $("sheet").hidden = true; padReset();
+  const d = sheetDone; sheetDone = null;
+  if (!d) return;
+  if (ok) d.res(); else { const e = new Error(name || "Cancelled"); e.name = name || "Cancelled"; d.rej(e); }
+}
+let p0 = 0, praf = 0, pon = false;
+function padReset() { pon = false; cancelAnimationFrame(praf); $("padFill").style.height = "0"; $("pad").classList.remove("on"); }
+function padTick() {
+  const p = Math.min(1, (performance.now() - p0) / PAD_MS);
+  $("padFill").style.height = (p * 100) + "%";
+  if (p < 1) { praf = requestAnimationFrame(padTick); return; }
+  pon = false; $("sheetSub").textContent = "Fingerprint matched";
+  setTimeout(() => closeSheet(true), 350);
+}
+function padDown() { if (pon) return; pon = true; p0 = performance.now(); $("pad").classList.add("on"); praf = requestAnimationFrame(padTick); }
+function padUp() { if (!pon) return; padReset(); $("sheetSub").textContent = "Keep your finger on a little longer"; }
+const pad = $("pad");
+pad.addEventListener("pointerdown", e => { e.preventDefault(); try { pad.setPointerCapture(e.pointerId); } catch {} padDown(); });
+pad.addEventListener("pointerup", padUp);
+pad.addEventListener("pointercancel", padUp);
+pad.addEventListener("contextmenu", e => e.preventDefault());
+pad.addEventListener("keydown", e => { if ((e.key === " " || e.key === "Enter") && !e.repeat) { e.preventDefault(); padDown(); } if (e.key === "Escape") closeSheet(false); });
+pad.addEventListener("keyup", e => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); padUp(); } });
+pad.addEventListener("click", e => e.preventDefault());
+$("sheetCancel").onclick = () => closeSheet(false);
+$("sheetFail").onclick = () => closeSheet(false, "FingerprintFailed");
+
+// accounts list
+function renderAccts() {
+  const ul = $("accts"); ul.textContent = "";
+  const all = load();
+  if (!all.length) { const li = document.createElement("li"); li.className = "empty"; li.textContent = "None yet. Create one in the card above."; li.style.border = "0"; li.style.padding = "0"; ul.append(li); return; }
+  for (const a of all) {
+    const li = document.createElement("li"), s = document.createElement("span"), sm = document.createElement("small");
+    s.textContent = a.email;
+    sm.textContent = (a.mode === "real" ? "Real Touch ID passkey" : "Pretend sensor") + (a.rc ? " · backup code saved" : " · backup code used") + " · " + ((a.devices || []).length) + " allowed device" + ((a.devices || []).length === 1 ? "" : "s") + (a.alerts && a.alerts.length ? " · " + a.alerts.length + " alert" + (a.alerts.length > 1 ? "s" : "") : "") + " · created " + new Date(a.created).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    s.append(sm);
+    const b = document.createElement("button"); b.type = "button"; b.textContent = "Remove";
+    b.onclick = () => { save(load().filter(x => x.email !== a.email)); renderAccts(); };
+    li.append(s, b); ul.append(li);
+  }
+}
+
+setMode("sim", "Checking this device…");
+renderAccts(); renderFrom();
+detect().then(why => why ? setMode("sim", why) : setMode("real"));
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
