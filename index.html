@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hold-to-confirm login</title>
-<meta name="claude:search" content="A working prototype of a passkey login app. You make an account with your email and fingerprint, pick allowed devices and get a one-time backup code, then sign in by holding Yes, it's me for five seconds and confirming with Touch ID or Face ID. A failed fingerprint lands in an empty decoy account, and a full sign-in opens an encrypted vault for server logins. Also called passwordless login or a WebAuthn demo.">
+<meta name="claude:search" content="A working prototype of a passkey login app. You make an account with your email and fingerprint, pick allowed devices and get a one-time backup code, then sign in by holding Yes, it's me for five seconds and confirming with Touch ID or Face ID. A failed fingerprint on an unknown device lands in an empty decoy account, and a full sign-in opens an encrypted vault for server logins. Also called passwordless login or a WebAuthn demo.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&display=swap" rel="stylesheet">
 <style>
@@ -163,7 +163,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
         <div><b>Fake sites get nothing</b><span>A passkey only answers the real site’s address, so a look-alike phishing page can’t use it.</span></div>
         <div><b>Your finger stays on your device</b><span>Touch ID or Face ID unlocks the key on your Mac, iPad or phone. The fingerprint is never sent anywhere.</span></div>
         <div><b>No accidental yes</b><span>The five-second hold means a flood of sign-in prompts can’t trick you into a quick tap.</span></div>
-        <div><b>A trap for intruders</b><span>Fail the fingerprint and you don’t see “wrong”. You land in an empty decoy account, and the owner gets an alert.</span></div>
+        <div><b>A trap for intruders</b><span>On a device you haven’t allowed, a failed fingerprint lands in an empty decoy account and you get an alert. On your own devices it just asks again.</span></div>
         <div><b>Only your devices</b><span>You pick which devices may sign in. Anything else is turned away and reported.</span></div>
         <div><b>A locked spot for your servers</b><span>Server IDs and logins are kept encrypted and open only after the hold and the fingerprint.</span></div>
         <div><b>A way back in</b><span>At sign-up you get a one-time backup code, shown once, for the day you lose your device.</span></div>
@@ -245,7 +245,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
         <button class="fp" id="scanFp" aria-label="Scan fingerprint"><svg><use href="#fpi"/></svg></button>
         <button class="btn" id="scanBtn">Scan fingerprint</button>
         <button class="link" id="scanBack">Cancel</button>
-        <button class="link no" id="fakeFail">Demo: simulate a failed fingerprint</button>
+        <button class="link no" id="fakeFail">Demo: simulate a fingerprint that doesn’t match</button>
       </div>
 
       <div class="screen" id="s-done" hidden>
@@ -294,7 +294,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
           <button class="btn ghost" id="decoyAdd">Add a server</button>
         </div>
         <button class="btn ghost" id="decoyOut">Sign out</button>
-        <p class="demo"><b>Demo only, a real intruder wouldn’t see this note:</b> this is the decoy account. Nothing here is real, and the real owner gets an alert the next time they sign in with their fingerprint.</p>
+        <p class="demo"><b>Demo only, a real intruder wouldn’t see this note:</b> this is the decoy account. Nothing here is real, and the real owner gets an alert the next time they sign in. Only a device that isn’t on the allowed list can end up here.</p>
       </div>
 
       <div class="screen" id="s-blocked" hidden>
@@ -333,7 +333,7 @@ input:focus-visible,button:focus-visible{outline:3px solid var(--blue);outline-o
       <div><b>Email</b><span>Says which account. On its own it unlocks nothing.</span></div>
       <div><b>“Is this you?”</b><span>The app asks before anything else happens. “No” stops it cold.</span></div>
       <div><b>Hold five seconds</b><span>A ring fills while you hold. Let go early and it resets.</span></div>
-      <div><b>Fingerprint</b><span>Unlocks the passkey on your device. Fail it and you land in a decoy while the owner is alerted.</span></div>
+      <div><b>Fingerprint</b><span>Unlocks the passkey. On your own device a miss just asks again; on an unknown one it leads to the decoy.</span></div>
     </div>
     <div class="tid">
         <h3>Using your real Touch ID button</h3>
@@ -414,10 +414,12 @@ function renderFrom() {
 }
 $("newDev").onclick = () => { fakeNew = !fakeNew; renderFrom(); say(""); };
 const upd = a => save(load().map(x => x.email === a.email ? a : x));
-function addAlert(email, what) {
+function addAlert(email, what, kind) {
   const a = find(email); if (!a) return;
-  a.alerts = [...(a.alerts || []), { t: Date.now(), what }]; upd(a); renderAccts();
+  a.alerts = [...(a.alerts || []), { t: Date.now(), what, kind }]; upd(a); renderAccts();
 }
+let unknownDev = false;
+const devText = () => fakeNew ? DEMO.name : "an unknown device";
 
 // mode
 let framed = false;
@@ -475,10 +477,7 @@ $("f").addEventListener("submit", e => {
   } else {
     const a = find(email);
     if (!a) { say("There’s no account for that email in this browser yet. Create one first."); setTab("up"); return; }
-    if (!(a.devices || []).some(d => d.id === devNow())) {
-      addAlert(a.email, "Sign-in tried from a device that isn’t allowed (" + (fakeNew ? DEMO.name : "unknown device") + ")");
-      cur = null; return show("blocked");
-    }
+    unknownDev = !(a.devices || []).some(d => d.id === devNow());
     cur = a; startHold();
   }
 });
@@ -619,12 +618,16 @@ $("deniedBack").onclick = () => show("start");
 
 // sign in: fingerprint
 function decoy(what) {
-  addAlert(cur.email, what);
+  addAlert(cur.email, what, "decoy");
   $("decoyEmail").textContent = cur.email;
   cur = null; say(""); show("decoy");
 }
 const failedFp = err => err && /^(NotAllowedError|Cancelled|FingerprintFailed|BadSignature)$/.test(err.name);
-$("fakeFail").onclick = () => { if (holdOk && cur) decoy("Held “Yes, it’s me” but failed the fingerprint (demo)"); };
+function badFinger(err) {
+  if (unknownDev) return decoy("Failed the fingerprint on " + devText() + " that isn’t on your allowed list");
+  say(err && err.name === "Cancelled" ? "Cancelled. Tap Scan fingerprint to try again." : "That fingerprint didn’t match. Try again.");
+}
+$("fakeFail").onclick = () => { if (holdOk && cur) { const e = new Error("Demo"); e.name = "Demo"; badFinger(e); } };
 $("decoyOut").onclick = () => { show("start"); say("Signed out.", true); };
 function renderAlerts() {
   const a = cur && find(cur.email), list = (a && a.alerts) || [];
@@ -632,7 +635,8 @@ function renderAlerts() {
   const ul = $("alerts"); ul.textContent = "";
   for (const x of list.slice().reverse()) {
     const li = document.createElement("li"), sm = document.createElement("small");
-    li.textContent = x.what + (/fingerprint|passkey/.test(x.what) ? ". They were shown the empty decoy account." : ". It was turned away.");
+    const isDecoy = x.kind ? x.kind === "decoy" : /fingerprint|passkey/.test(x.what);
+    li.textContent = x.what + (isDecoy ? ". They were shown the empty decoy account." : ". It was turned away.");
     sm.textContent = new Date(x.t).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
     li.append(sm); ul.append(li);
   }
@@ -753,6 +757,10 @@ async function doScan() {
         ["skip", "Passkey signature: not used in simulated mode"]
       ];
     }
+    if (unknownDev) {
+      addAlert(cur.email, "Sign-in from " + devText() + " that isn’t on your allowed list", "blocked");
+      cur = null; say(""); return show("blocked");
+    }
     const ul = $("doneChecks"); ul.textContent = "";
     for (const [c, t] of list) { const li = document.createElement("li"); if (c) li.className = c; li.textContent = t; ul.append(li); }
     $("doneEmail").textContent = cur.email;
@@ -761,7 +769,7 @@ async function doScan() {
     await openVault(cur.email);
     show("done");
   } catch (err) {
-    if (failedFp(err)) return decoy(err.name === "BadSignature" ? "Held “Yes, it’s me” but the passkey check failed" : "Held “Yes, it’s me” but failed or cancelled the fingerprint");
+    if (failedFp(err)) return badFinger(err);
     fail(err);
   }
 }
